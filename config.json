@@ -1,0 +1,18 @@
+{
+  "refresh_seconds": 2,
+  "chart_range": "1h",
+  "show_history": false,
+  "stale_after_minutes": 20,
+  "colors": {
+    "claude": "#FFA477",
+    "codex": "#56DBCC",
+    "agy": "#B39AFF"
+  },
+  "paths": {
+    "claude": "",
+    "codex": "",
+    "agy": "",
+    "herdr_session": "",
+    "omarchy_usage": ""
+  }
+}
