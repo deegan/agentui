@@ -6,12 +6,15 @@
   "colors": {
     "claude": "#FFA477",
     "codex": "#56DBCC",
-    "agy": "#B39AFF"
+    "agy": "#B39AFF",
+    "opencode": "#EBC45E"
   },
   "paths": {
     "claude": "",
     "codex": "",
     "agy": "",
+    "opencode": "",
+    "opencode_config": "",
     "herdr_session": "",
     "omarchy_usage": ""
   }

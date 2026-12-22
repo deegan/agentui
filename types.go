@@ -3,12 +3,13 @@ package main
 import "time"
 
 const (
-	claude = "claude"
-	codex  = "codex"
-	agy    = "agy"
+	claude   = "claude"
+	codex    = "codex"
+	agy      = "agy"
+	opencode = "opencode"
 )
 
-var providers = [...]string{claude, codex, agy}
+var providers = [...]string{claude, codex, agy, opencode}
 
 // Tokens counts each token once. Input excludes cache reads and writes.
 // Output includes reasoning where the provider reports it.

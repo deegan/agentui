@@ -59,6 +59,8 @@ type model struct {
 	history, paused, details, help, busy bool
 	generation                           int
 	weekToggle                           bool
+	openCodeView                         bool
+	modelOffset                          int
 }
 
 type tick int
@@ -117,6 +119,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshot:
 		prev, ok := m.selected()
 		m.data, m.busy = msg, false
+		if !m.data.hasOpenCode() {
+			m.openCodeView = false
+			if m.filter == opencode {
+				m.filter = ""
+			}
+		}
 		rows := m.rows()
 		m.cursor = 0
 		if ok {
@@ -153,6 +161,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if key == "o" && m.data.hasOpenCode() {
+			m.openCodeView = !m.openCodeView
+			m.modelOffset = 0
+			return m, nil
+		}
+		if m.openCodeView {
+			last := max(0, len(m.openCodeLines())-(m.height-4))
+			switch key {
+			case "esc", "enter":
+				m.openCodeView = false
+			case "j", "down":
+				m.modelOffset = min(last, m.modelOffset+1)
+			case "k", "up":
+				m.modelOffset = max(0, min(last, m.modelOffset)-1)
+			case "g", "home":
+				m.modelOffset = 0
+			case "G", "end":
+				m.modelOffset = last
+			}
+			return m, nil
+		}
 		switch key {
 		case "esc":
 			if m.details {
@@ -182,7 +211,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.period = (m.period + len(ranges) - 1) % len(ranges)
 			}
-		case "0", "1", "2", "3":
+		case "0", "1", "2", "3", "4":
+			if key == "4" && !m.data.hasOpenCode() {
+				return m, nil
+			}
 			name := ""
 			if key != "0" {
 				name = providers[key[0]-'1']

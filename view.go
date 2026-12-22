@@ -23,6 +23,8 @@ func (m model) View() string {
 	lines := []string{m.header()}
 	if m.help {
 		lines = append(lines, m.guide()...)
+	} else if m.openCodeView {
+		lines = append(lines, m.openCodePanel()...)
 	} else {
 		// In tall terminals both plots fit above the session list.
 		tall := h >= 40
@@ -96,14 +98,21 @@ func (m model) footer() string {
 	if m.help {
 		return fit(paint(accent, "  ? / esc ")+paint(muted, "back"), m.width)
 	}
+	if m.openCodeView {
+		return fit(paint(accent, " ↑↓ ")+paint(muted, "scroll")+paint(accent, "   o / esc ")+paint(muted, "back")+paint(accent, "   q ")+paint(muted, "quit"), m.width)
+	}
+	filters := "1–3"
+	if m.data.hasOpenCode() {
+		filters = "1–4"
+	}
 	type hint struct {
 		key, action string
 		min         int
 	}
-	list := []hint{{"↑↓", "select", 69}, {"↵", "details", 52}, {"←→", "range", 52}, {"1–3", "filter", 88}, {"w", "week", 100}, {"a", "history", 52}, {"p", "pause", 99}, {"r", "refresh", 111}, {"?", "help", 52}, {"q", "quit", 52}}
+	list := []hint{{"↑↓", "select", 69}, {"↵", "details", 52}, {"←→", "range", 52}, {filters, "filter", 88}, {"o", "models", 69}, {"w", "week", 100}, {"a", "history", 52}, {"p", "pause", 99}, {"r", "refresh", 111}, {"?", "help", 52}, {"q", "quit", 52}}
 	var parts []string
 	for _, h := range list {
-		if m.width < h.min {
+		if m.width < h.min || h.key == "o" && !m.data.hasOpenCode() {
 			continue
 		}
 		if h.key == "a" && m.history {
@@ -121,19 +130,30 @@ func (m model) footer() string {
 }
 
 func (m model) cards() []string {
-	if m.width < 78 || m.height < 19 {
+	n := len(m.data.Accounts)
+	if m.width < 26*n || m.height < 19 {
 		var rows []string
+		labelWidth := 8
+		if m.data.hasOpenCode() {
+			labelWidth = 10
+		}
 		for i, a := range m.data.Accounts {
 			c := m.cfg.Colors[a.Provider]
-			label := bold(c, fmt.Sprintf("%d %-6s", i+1, name(a.Provider)))
-			w := (m.width - 14) / 2
-			rows = append(rows, label+"  "+m.limit(a.Short, "5h", w, c)+" "+m.limit(a.Weekly, "7d", w-1, c))
+			label := bold(c, fit(fmt.Sprintf("%d %s", i+1, name(a.Provider)), labelWidth))
+			free := m.width - 4 - labelWidth - 2
+			if free >= 56 {
+				mw := min(free-39, 26)
+				modelName, _ := m.cardModel(a, mw)
+				label += " " + paint(textColor, fit(modelName, mw))
+				free -= mw + 1
+			}
+			rows = append(rows, label+" "+m.limit(a.Short, "5h", free/2, c)+" "+m.limit(a.Weekly, "7d", free-free/2, c))
 		}
 		return frame(m.width, lineColor, bold(textColor, "Quota used"), paint(muted, "5h session · 7d weekly"), rows, "", "")
 	}
 	var boxes [][]string
 	for i, a := range m.data.Accounts {
-		w := (i+1)*m.width/3 - i*m.width/3
+		w := (i+1)*m.width/n - i*m.width/n
 		inner := w - 4
 		c := m.cfg.Colors[a.Provider]
 		title := bold(c, fmt.Sprintf("%d %s", i+1, name(a.Provider)))
@@ -144,19 +164,7 @@ func (m model) cards() []string {
 		if m.filter != "" && a.Provider != m.filter {
 			edge = lineColor
 		}
-		modelName := clean(a.Model)
-		if modelName == "" {
-			modelName = "No model data"
-		}
-		status := paint(dim, "last")
-		if a.Model == "" {
-			status = ""
-		}
-		if a.Open > 0 {
-			status = paint(good, fmt.Sprintf("%d open", a.Open))
-		} else if a.Saved > 0 {
-			status = paint(muted, fmt.Sprintf("%d saved", a.Saved))
-		}
+		modelName, status := m.cardModel(a, inner)
 		if lipgloss.Width(modelName+status)+1 > inner {
 			status = ""
 		}
@@ -183,9 +191,45 @@ func (m model) cards() []string {
 		if !a.HasData || lipgloss.Width(total+ageLabel)+9 > w {
 			total = ""
 		}
-		boxes = append(boxes, frame(w, edge, title, paint(muted, clean(a.Tier)), rows, total, ageLabel))
+		badge := clean(a.Tier)
+		if a.Provider == opencode && badge == "" && m.data.OpenCode.Found {
+			badge = "o models"
+		}
+		boxes = append(boxes, frame(w, edge, title, paint(muted, badge), rows, total, ageLabel))
 	}
 	return join(boxes...)
+}
+
+// Keep the full provider/model identifier in details. On a narrow card the
+// model alone is more useful than a clipped provider prefix.
+func (m model) cardModel(a account, width int) (string, string) {
+	value := clean(a.Model)
+	status := paint(dim, "last")
+	if a.Open > 0 {
+		status = paint(good, fmt.Sprintf("%d open", a.Open))
+	} else if a.Saved > 0 {
+		status = paint(muted, fmt.Sprintf("%d saved", a.Saved))
+	}
+	if a.Provider == opencode {
+		oc := m.data.OpenCode
+		if value == "" {
+			switch {
+			case oc.Model != "":
+				value = "Default " + clean(oc.Model)
+			case len(oc.Providers) > 0:
+				value = clean(strings.Join(oc.Providers, ", "))
+			}
+			status = paint(dim, "config")
+		} else if lipgloss.Width(value) > width {
+			if _, model, ok := strings.Cut(value, "/"); ok {
+				value = model
+			}
+		}
+	}
+	if value == "" {
+		return "No model data", ""
+	}
+	return value, status
 }
 
 func (m model) limit(l *Limit, label string, w int, color string) string {
@@ -344,6 +388,9 @@ func (m model) tableRow(r sessionRow, head, selected bool) string {
 		{"Last hour", "", 12, 108, false},
 		{"Last", age(m.data.At, r.Last), 5, 0, true},
 	}
+	if m.data.hasOpenCode() {
+		cols[0].width = 8
+	}
 	if w >= 116 {
 		cols[3].width = 15
 	}
@@ -355,6 +402,14 @@ func (m model) tableRow(r sessionRow, head, selected bool) string {
 	}
 	if w >= 66 {
 		cols[2].width = min(free*55/100, 35)
+		if m.data.hasOpenCode() && free >= 40 {
+			cols[2].width = min(max(24, free*58/100), 36)
+		}
+		if r.Provider == opencode && lipgloss.Width(cols[2].value) > cols[2].width {
+			if _, model, ok := strings.Cut(cols[2].value, "/"); ok {
+				cols[2].value = model
+			}
+		}
 		free -= cols[2].width
 	}
 	cols[1].width = free

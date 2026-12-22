@@ -56,8 +56,9 @@ func (m model) graph(p series, h int) []string {
 	// Quantize cumulative boundaries in eighths of a terminal cell. Assign
 	// each cell the color of the provider covering its occupied midpoint.
 	for y := 0; y < h; y++ {
-		var palette [3]string
-		for i, provider := range providers {
+		var palette [len(providers)]string
+		for i, account := range m.data.Accounts {
+			provider := account.Provider
 			// A dimmer base keeps short bursts distinct from the peaks.
 			rgb, _ := hex.DecodeString(m.cfg.Colors[provider][1:])
 			for k, v := range rgb {
@@ -78,7 +79,7 @@ func (m model) graph(p series, h int) []string {
 		base := (h - y - 1) * 8
 		var b strings.Builder
 		for x, v := range p.Bars {
-			total := v[0] + v[1] + v[2]
+			total := v.total()
 			units := 0
 			if total > 0 {
 				units = max(1, int(math.Round(float64(total)/float64(p.Peak)*float64(h*8))))
@@ -96,11 +97,9 @@ func (m model) graph(p series, h int) []string {
 			}
 			mid := int64(float64(total) * (float64(base) + float64(fill)/2) / float64(units))
 			idx := 0
-			if mid >= v[0] {
-				idx = 1
-			}
-			if mid >= v[0]+v[1] {
-				idx = 2
+			for idx < len(v)-1 && mid >= v[idx] {
+				mid -= v[idx]
+				idx++
 			}
 			b.WriteString(paint(palette[idx], string([]rune(" ▁▂▃▄▅▆▇█")[fill])))
 		}
@@ -124,10 +123,15 @@ func (m model) graph(p series, h int) []string {
 func (m model) mix(p series, w, height int) []string {
 	total := p.Total.Total()
 	var lines []string
-	for i, provider := range providers {
+	labelWidth := 7
+	if m.data.hasOpenCode() {
+		labelWidth = 9
+	}
+	for i, account := range m.data.Accounts {
+		provider := account.Provider
 		c := m.cfg.Colors[provider]
 		f := float64(p.Sums[i]) / float64(max(1, total))
-		line := bold(c, fit(name(provider), 7)) + meter(f, w-20, c) + " " + paint(textColor, padLeft(compact(p.Sums[i]), 8))
+		line := bold(c, fit(name(provider), labelWidth)) + meter(f, w-13-labelWidth, c) + " " + paint(textColor, padLeft(compact(p.Sums[i]), 8))
 		lines = append(lines, line)
 	}
 	details := [][2]string{
@@ -191,7 +195,7 @@ func (m model) heatmap() []string {
 	breakdown := m.filter == "" && w >= 85
 	right := 9
 	if breakdown {
-		right += 27
+		right += 9 * len(m.data.Accounts)
 	}
 	grid := w - 7 - right
 	heading := strings.Repeat(" ", 7)
@@ -199,7 +203,8 @@ func (m model) heatmap() []string {
 		heading += paint(muted, fit(fmt.Sprintf("%02d", h), (h+4)*grid/24-h*grid/24))
 	}
 	if breakdown {
-		for _, id := range providers {
+		for _, a := range m.data.Accounts {
+			id := a.Provider
 			heading += bold(m.cfg.Colors[id], padLeft(name(id), 9))
 		}
 	}

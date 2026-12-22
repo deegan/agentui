@@ -174,6 +174,8 @@ func name(id string) string {
 		return "Codex"
 	case agy:
 		return "agy"
+	case opencode:
+		return "OpenCode"
 	default:
 		return "All"
 	}

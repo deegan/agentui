@@ -26,11 +26,13 @@ type config struct {
 }
 
 type paths struct {
-	Claude string `json:"claude"`
-	Codex  string `json:"codex"`
-	Agy    string `json:"agy"`
-	Herdr  string `json:"herdr_session"`
-	Usage  string `json:"omarchy_usage"`
+	Claude         string `json:"claude"`
+	Codex          string `json:"codex"`
+	Agy            string `json:"agy"`
+	OpenCode       string `json:"opencode"`
+	OpenCodeConfig string `json:"opencode_config"`
+	Herdr          string `json:"herdr_session"`
+	Usage          string `json:"omarchy_usage"`
 }
 
 func envPath(name, fallback string) string {
@@ -52,6 +54,12 @@ func (p *paths) resolve(home string) {
 	resolve(&p.Claude, envPath("CLAUDE_CONFIG_DIR", "~/.claude"))
 	resolve(&p.Codex, envPath("CODEX_HOME", "~/.codex"))
 	resolve(&p.Agy, "~/.gemini/antigravity-cli")
+	db := strings.TrimSpace(os.Getenv("OPENCODE_DB"))
+	if !filepath.IsAbs(db) && !strings.HasPrefix(db, "~/") {
+		db = filepath.Join(envPath("XDG_DATA_HOME", "~/.local/share"), "opencode", db)
+	}
+	resolve(&p.OpenCode, db)
+	resolve(&p.OpenCodeConfig, filepath.Join(envPath("XDG_CONFIG_HOME", "~/.config"), "opencode"))
 	resolve(&p.Herdr, filepath.Join(envPath("XDG_CONFIG_HOME", "~/.config"), "herdr/session.json"))
 	resolve(&p.Usage, filepath.Join(envPath("XDG_STATE_HOME", "~/.local/state"), "omarchy/agents/usage"))
 }

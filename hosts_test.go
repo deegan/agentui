@@ -120,3 +120,63 @@ func TestHostConcurrentTerminals(t *testing.T) {
 		t.Fatalf("bad fd match: %+v", rows)
 	}
 }
+
+func TestOpenCodeTabsAndTerminals(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", root)
+	hostFixture(t, root+"/opencode/latest/tui/tabs.json", `{"global":{"tabs":[{"sessionID":"missing"},{"sessionID":"sub"}]},"cwd":{"/work":{"tabs":[{"sessionID":"tab","title":"ignored"}]}}}`)
+	sessions := []Session{
+		{Provider: opencode, ID: "tab", Dir: "/work"},
+		{Provider: opencode, ID: "sub", Dir: "/work", Parent: "tab"},
+		{Provider: opencode, ID: "other", Dir: "/work"},
+		{Provider: codex, ID: "tab", Dir: "/work"},
+	}
+	markOpenCodeTabs(sessions)
+	if !sessions[0].Saved || sessions[0].Live || sessions[0].Name != "" || sessions[1].Saved || sessions[2].Saved || sessions[3].Saved {
+		t.Fatal("wrong saved tabs", sessions)
+	}
+	proc := root + "/proc"
+	fakeAgent(t, proc, "11", opencode, "opencode\x00--auto", "REX_BLOCK=block:abc-1234abcd")
+	fakeAgent(t, proc, "12", "opencode-cli", "opencode-cli\x00--standalone", "HERDR_ENV=1\x00HERDR_PANE_ID=w2:p3")
+	herdr := root + "/session.json"
+	hostFixture(t, herdr, `{"workspaces":[{"id":"w2","public_pane_numbers":{"foo":3},"tabs":[{"panes":{"foo":{"agent_name":"worker","agent_session":{"agent":"opencode","kind":"id","value":"other"}}}}]}]}`)
+	rows := discoverHosts(sessions, herdr, "", "", "", proc)
+	if len(rows) != 4 || rows[0].Host != "Rex" || rows[0].PID != 11 || !rows[0].Live || rows[2].Host != "Herdr" || rows[2].PID != 12 || rows[2].Name != "worker" || !rows[2].Live {
+		t.Fatalf("bad OpenCode tabs %+v", rows)
+	}
+}
+
+func TestOpenCodeCLI(t *testing.T) {
+	for _, flags := range []string{"--session\x00b", "-s\x00b", "--session=b", "-s=b", "mini\x00-s\x00b", "--prompt\x00run\x00-s\x00b"} {
+		proc := t.TempDir()
+		fakeAgent(t, proc, "11", "opencode-linux-", "opencode\x00"+flags, "REX_BLOCK=block:abc-1234abcd")
+		rows := discoverHosts([]Session{
+			{Provider: opencode, ID: "a", Dir: "/work", Saved: true},
+			{Provider: opencode, ID: "b", Dir: "/work"},
+		}, "", "", "", "", proc)
+		if len(rows) != 2 || rows[0].Live || !rows[1].Live || rows[1].Host != "Rex" {
+			t.Fatalf("%q: %+v", flags, rows)
+		}
+	}
+	proc := t.TempDir()
+	fakeAgent(t, proc, "11", opencode, "opencode\x00--prompt\x00-s\x00--\x00--session=b", "REX_BLOCK=b")
+	rows := discoverHosts([]Session{
+		{Provider: opencode, ID: "a", Dir: "/work", Saved: true},
+		{Provider: opencode, ID: "b", Dir: "/work", Saved: true},
+	}, "", "", "", "", proc)
+	if len(rows) != 2 || rows[0].Live || rows[1].Live {
+		t.Fatalf("wrong ambiguous match: %+v", rows)
+	}
+}
+
+func TestOpenCodeHeadless(t *testing.T) {
+	proc := t.TempDir()
+	fakeAgent(t, proc, "11", opencode, "opencode\x00serve", "HERDR_ENV=1")
+	fakeAgent(t, proc, "12", opencode, "opencode\x00--log-level\x00debug\x00service\x00start", "HERDR_ENV=1")
+	fakeAgent(t, proc, "13", opencode, "opencode\x00run\x00--session\x00b", "REX_BLOCK=b")
+	fakeAgent(t, proc, "14", opencode, "opencode\x00session\x00list", "REX_BLOCK=b")
+	rows := discoverHosts(nil, "", "", "", "", proc)
+	if len(rows) != 0 {
+		t.Fatal("included headless helpers", rows)
+	}
+}

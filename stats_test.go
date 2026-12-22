@@ -95,8 +95,8 @@ func fixture(t *testing.T) model {
 	m.width, m.height, m.busy = 120, 36, false
 	now := time.Date(2026, 1, 7, 0, 10, 0, 0, time.FixedZone("local", 3600))
 	m.data.At = now
-	for i, provider := range providers {
-		m.data.Accounts[i].Provider = provider
+	for _, provider := range []string{claude, codex, agy} {
+		m.data.Accounts = append(m.data.Accounts, account{Provider: provider})
 	}
 	m.data.Accounts[1].Weekly = &Limit{Used: .33, At: now.Add(-10 * time.Minute)}
 	m.data.aggregate([]Session{
@@ -129,7 +129,7 @@ func TestAggregateAndSeries(t *testing.T) {
 		t.Fatal("local date boundary", s.Accounts[1].Days)
 	}
 	p := s.series(time.Hour, 12, "")
-	if p.Total.Total() != 226 || p.Peak != 176 || p.Bars[0][1] != 50 || p.Bars[11][0] != 130 || p.Sums != [3]int64{130, 96, 0} {
+	if p.Total.Total() != 226 || p.Peak != 176 || p.Bars[0][1] != 50 || p.Bars[11][0] != 130 || p.Sums != (bins{130, 96, 0}) {
 		t.Fatal(p)
 	}
 	if s.series(7*24*time.Hour, 1, agy).Total.Total() != 4 {

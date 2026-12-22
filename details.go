@@ -82,7 +82,12 @@ func (m model) guide() []string {
 	add("Enter", "Inspect tokens, context, terminal and reset times")
 	add("← →  /  h l", "Change range    1h · 6h · 24h · 7d")
 	add("w", "Toggle the weekly usage heatmap")
-	add("1 2 3  /  0", "Filter chart and sessions by agent / clear")
+	if m.data.hasOpenCode() {
+		add("1 2 3 4  /  0", "Filter chart and sessions by agent / clear")
+		add("o", "OpenCode providers, configured models and Go quotas")
+	} else {
+		add("1 2 3  /  0", "Filter chart and sessions by agent / clear")
+	}
 	add("a  /  Tab", "Toggle tracked sessions and full history")
 	add("p  /  Space", "Pause or resume automatic polling")
 	add("r", "Read local files now")
@@ -93,25 +98,27 @@ func (m model) guide() []string {
 	lines = append(lines, "")
 	add("Tracked", "Open, saved, or active in the last 15 minutes")
 	add("Open", "A process or held session lock was detected")
-	add("Saved", "Listed by Herdr or Claude, process unverified")
+	add("Saved", "Saved pane or session, process unverified")
 	add("Session", "Root and child tokens combined. Context is per root.")
 	add("Chart", "Tokens per time bin, including cache. ~ means approximate timing.")
 	add("Last hour", "Five-minute bars scaled to each session’s own peak")
 	add("7d sparkline", "Seven calendar days in local time, ending today")
 	add("Caps", "Account usage and time until reset, from local reports")
 	add("! caps", fmt.Sprintf("Stale or older than %d minutes", m.cfg.Stale))
-	add("Sources", "Local Claude and Codex logs, agy databases, Omarchy")
-	var approx int64
-	for _, e := range m.data.Accounts[0].Events {
-		if e.EstimatedTime {
-			approx += e.Total()
+	add("Sources", "Local logs, conversation databases and Omarchy")
+	for _, a := range m.data.Accounts {
+		var approx int64
+		for _, e := range a.Events {
+			if e.EstimatedTime {
+				approx += e.Total()
+			}
+		}
+		if approx > 0 {
+			add(name(a.Provider), compact(approx)+" tokens with approximate times over 7d")
 		}
 	}
-	if approx > 0 {
-		add("Claude", compact(approx)+" tokens with approximate times over 7d")
-	}
 	lines = append(lines, "")
-	for i, a := range m.data.Accounts {
+	for _, a := range m.data.Accounts {
 		var caps []string
 		for j, l := range []*Limit{a.Short, a.Weekly} {
 			info := "—"
@@ -126,7 +133,7 @@ func (m model) guide() []string {
 			}
 			caps = append(caps, []string{"5h ", "7d "}[j]+info)
 		}
-		lines = append(lines, bold(m.cfg.Colors[providers[i]], fit(name(a.Provider), 15))+strings.Join(caps, "    "))
+		lines = append(lines, bold(m.cfg.Colors[a.Provider], fit(name(a.Provider), 15))+strings.Join(caps, "    "))
 	}
 	for len(lines) < m.height-4 {
 		lines = append(lines, "")
