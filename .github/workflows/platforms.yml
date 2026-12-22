@@ -1,0 +1,35 @@
+name: Platform checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go vet -mod=readonly ./...
+      - run: go test -mod=readonly -trimpath -count=1 ./...
+      - run: go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" .
+      - name: Render a dashboard snapshot
+        shell: bash
+        run: |
+          binary="./agentui$(go env GOEXE)"
+          "$binary" --snapshot --width 120 --height 40 > snapshot.txt
+          grep -q 'Token activity' snapshot.txt
+          grep -q 'Sessions' snapshot.txt

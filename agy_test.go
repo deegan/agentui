@@ -9,6 +9,18 @@ import (
 	"testing"
 )
 
+func TestSQLiteFileURL(t *testing.T) {
+	for path, want := range map[string]string{
+		"/tmp/one two#.db":     "file:///tmp/one%20two%23.db?mode=ro",
+		"C:/Users/A B/100%.db": "file:///C:/Users/A%20B/100%25.db?mode=ro",
+	} {
+		u := sqliteFileURL(filepath.FromSlash(path))
+		if got := u.String(); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestAgyUsageAndWAL(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "conversations")
@@ -43,7 +55,11 @@ func TestAgyUsageAndWAL(t *testing.T) {
 	ctx := msg(9, msg(10, num(1, 5678), num(4, 512000)))
 	model := msg(1, ctx, msg(19, []byte("model-id")), msg(21, []byte("Model (High)")))
 	exec("INSERT INTO gen_metadata (data) VALUES (?)", model)
-	exec("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", msg(7, []byte("file:///tmp/one%20two")))
+	workspace, wantDir := "file:///tmp/one%20two", "/tmp/one two"
+	if filepath.Separator == '\\' {
+		workspace, wantDir = "file:///C:/Work/one%20two", `C:\Work\one two`
+	}
+	exec("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", msg(7, []byte(workspace)))
 	usage := msg(9, num(2, 500), num(3, 300), num(4, 20), num(5, 400), num(9, 100))
 	exec("INSERT INTO steps (metadata) VALUES (?)", append(msg(1, num(1, 100)), usage...))
 	exec("INSERT INTO steps (metadata) VALUES (NULL), (x'0aff')")
@@ -57,7 +73,7 @@ func TestAgyUsageAndWAL(t *testing.T) {
 		return sessions[0]
 	}
 	s := read()
-	if s.ID != "first" || s.Provider != agy || s.Dir != "/tmp/one two" || s.Model != "Model (High)" ||
+	if s.ID != "first" || s.Provider != agy || s.Dir != wantDir || s.Model != "Model (High)" ||
 		s.ContextUsed != 5678 || s.ContextMax != 512000 || s.Last.Unix() != 100 {
 		t.Fatalf("unexpected session: %+v", s)
 	}

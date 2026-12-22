@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func TestFirstRun(t *testing.T) {
 		t.Fatal(c.Paths)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
 	}
 	custom := `{"refresh_seconds":10, "show_history":true,"colors":{"claude":"#112233"},"paths":{"agy":"~/test"}}`
@@ -169,5 +170,26 @@ func TestLocalCollector(t *testing.T) {
 		if !found {
 			t.Fatal("missing session")
 		}
+	}
+}
+
+func TestHomeRelativeDataPaths(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "OPENCODE_DB"} {
+		t.Setenv(name, "")
+	}
+	var p paths
+	p.resolve(home)
+	if p.OpenCode != filepath.Join(home, ".local/share/opencode") ||
+		p.OpenCodeConfig != filepath.Join(home, ".config/opencode") ||
+		p.Herdr != filepath.Join(home, ".config/herdr/session.json") ||
+		p.Usage != filepath.Join(home, ".local/state/omarchy/agents/usage") {
+		t.Fatalf("incorrect default paths: %+v", p)
+	}
+	t.Setenv("OPENCODE_DB", filepath.Join("~", "db", "other.db"))
+	p = paths{}
+	p.resolve(home)
+	if p.OpenCode != filepath.Join(home, "db", "other.db") {
+		t.Fatal(p.OpenCode)
 	}
 }

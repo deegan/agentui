@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -29,7 +30,14 @@ var openCodeProviderID = regexp.MustCompile(`^` + openCodeID + `$`)
 var openCodeModelID = regexp.MustCompile(`^` + openCodeID + `(/` + openCodeID + `)+$`)
 
 func readOpenCodeConfig(dir, project string) (openCodeConfig, error) {
-	return readOpenCodeLayers(dir, project, "/etc/opencode")
+	managed := "/etc/opencode"
+	switch runtime.GOOS {
+	case "darwin":
+		managed = "/Library/Application Support/opencode"
+	case "windows":
+		managed = filepath.Join(envPath("ProgramData", `C:\ProgramData`), "opencode")
+	}
+	return readOpenCodeLayers(dir, project, managed)
 }
 
 func readOpenCodeLayers(dir, project, managed string) (openCodeConfig, error) {

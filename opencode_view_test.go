@@ -23,12 +23,12 @@ func TestOpenCodePathsAndUpgrade(t *testing.T) {
 		t.Fatal(c, err)
 	}
 	c.Paths.resolve(home)
-	if c.Paths.OpenCodeConfig != home+"/config/opencode" || c.Paths.OpenCode != home+"/data/opencode/dev.db" {
+	if c.Paths.OpenCodeConfig != filepath.Join(home, "config", "opencode") || c.Paths.OpenCode != filepath.Join(home, "data", "opencode", "dev.db") {
 		t.Fatal(c.Paths)
 	}
 	p := paths{OpenCode: "~/other", OpenCodeConfig: "~/config2"}
 	p.resolve(home)
-	if p.OpenCode != home+"/other" || p.OpenCodeConfig != home+"/config2" {
+	if p.OpenCode != filepath.Join(home, "other") || p.OpenCodeConfig != filepath.Join(home, "config2") {
 		t.Fatal(p)
 	}
 }

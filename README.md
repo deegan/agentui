@@ -1,10 +1,11 @@
 # ![AgentUI](agentui-banner.jpeg)
 
 <p align="center">
-  <strong>A Linux terminal dashboard for Claude Code, Codex, Antigravity CLI (agy) and OpenCode.</strong>
+  <strong>A terminal dashboard for Claude Code, Codex, Antigravity CLI (agy) and OpenCode.</strong>
 </p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#windows-and-wsl">Windows and WSL</a> ·
   <a href="#dashboard">Dashboard</a> ·
   <a href="#controls">Controls</a> ·
   <a href="#configuration">Configuration</a> ·
@@ -12,14 +13,15 @@
   <a href="#development">Development</a>
 </p>
 
-AgentUI shows which project is using tokens, which model is running in each
-terminal and when your account limits reset. It reads local agent files and
-Linux process metadata. It makes no provider requests and stores no copies
-of your conversations.
+AgentUI shows which projects are using tokens, which models are active and
+when your account limits reset. It reads local agent files and, on Linux,
+process metadata. It makes no provider requests and stores no copies of
+your conversations.
 
 ## Quick start
 
-Build with Git, Make and **Go 1.24 or newer** on Linux. Run AgentUI in a UTF-8 terminal.
+On **Linux, macOS or WSL**, build with Git, Make and **Go 1.24 or newer**.
+Run AgentUI in a UTF-8 terminal.
 
 ```sh
 git clone https://github.com/deegan/agentui.git
@@ -28,17 +30,49 @@ make
 ./agentui
 ```
 
-The build produces a single, statically linked executable with SQLite support
-built in. To run it from any project, install it in a directory on your
+The build produces a single executable with SQLite support built in.
+To run it from any project, install it in a directory on your
 `PATH`, such as `~/.local/bin`.
 
 ```sh
-install -Dm755 agentui "$HOME/.local/bin/agentui"
+mkdir -p "$HOME/.local/bin"
+install -m 755 agentui "$HOME/.local/bin/agentui"
 ```
 
 On first launch, AgentUI creates [its configuration](#configuration) and
 looks for local sessions. Press <kbd>a</kbd> to include past sessions or
 <kbd>?</kbd> to check for source warnings.
+
+On **macOS and native Windows**, AgentUI reads local usage, saved sessions
+and conversation locks. Live terminal detection for Herdr and Rex requires
+Linux `/proc`. Saved Herdr panes can still appear on all three platforms.
+
+### Windows and WSL
+
+Run AgentUI in the same environment as the agent CLI. Windows Terminal can
+host both PowerShell and WSL tabs, each with a different home directory.
+
+| Where the agents run | Which build to use | AgentUI settings |
+| --- | --- | --- |
+| Linux tools in WSL | Build and run `./agentui` in the same distro as the same user | `~/.config/agentui/config.json` |
+| Native Windows tools, including an `.exe` launched from WSL | Run `agentui.exe` under the same Windows account | `%USERPROFILE%\.config\agentui\config.json` |
+
+For **native Windows**, use PowerShell with Git and Go 1.24 or newer.
+
+```powershell
+git clone https://github.com/deegan/agentui.git
+Set-Location agentui
+$env:CGO_ENABLED = "0"
+go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o agentui.exe .
+.\agentui.exe
+```
+
+For **mixed setups**, run a copy in each environment to follow both sets
+of sessions. A single instance reads one root per agent. To read a Windows
+Codex log directory from WSL, set `paths.codex` to a
+[mounted Windows path](https://learn.microsoft.com/en-us/windows/wsl/filesystems)
+such as `/mnt/c/Users/Alex/.codex`. That replaces the WSL Codex directory
+for this instance. Linux process detection only sees the Linux side.
 
 ## Dashboard
 
@@ -198,7 +232,7 @@ not load plugins or retrieve provider credentials.
 <details>
 <summary><strong>Terminal detection and missing data</strong></summary>
 
-AgentUI checks same-user processes for Herdr markers and Rex’s
+On Linux, AgentUI checks same-user processes for Herdr markers and Rex’s
 [`REX_BLOCK`](https://www.superlogical.com/rex/docs/automate/cli#command-targets)
 or [legacy `REX_SESSION`](https://www.superlogical.com/rex/changelog?platform=server).
 It probes session locks without waiting and immediately closes the file
@@ -217,10 +251,16 @@ AgentUI uses [Bubble Tea](https://github.com/charmbracelet/bubbletea) and
 sets `CGO_ENABLED=0`. The race detector requires a C compiler.
 
 ```sh
-make         # Build the standalone binary
-make test    # Run the Go tests
-make check   # Run tests, go vet and the race detector
+make                # Build the standalone binary
+make test           # Run the Go tests
+make check-macos    # Cross-compile for Apple Silicon and Intel
+make check-windows  # Cross-compile for Windows x64 and ARM64
+make check          # Run tests, cross-builds, go vet and the race detector
 ```
+
+The [Platform checks workflow](.github/workflows/platforms.yml) runs tests,
+builds the executable and renders a snapshot on Linux, macOS and Windows.
+Start it manually from **Actions → Platform checks → Run workflow** on GitHub.
 
 If you use mise without a default Go version, run `mise exec go@1.25 -- make`
 or `mise exec go@1.25 -- make check`.

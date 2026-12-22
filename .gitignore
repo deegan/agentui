@@ -1,3 +1,6 @@
 /agentui
+/agentui.exe
 /agentui.test
+/agentui.test.exe
 /coverage.out
+/dist/

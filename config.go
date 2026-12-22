@@ -43,11 +43,15 @@ func envPath(name, fallback string) string {
 }
 
 func (p *paths) resolve(home string) {
+	// filepath.Join converts ~/ to a backslash on Windows.
+	underHome := func(path string) bool {
+		return len(path) >= 2 && path[0] == '~' && os.IsPathSeparator(path[1])
+	}
 	resolve := func(path *string, fallback string) {
 		if *path == "" {
 			*path = fallback
 		}
-		if strings.HasPrefix(*path, "~/") {
+		if underHome(*path) {
 			*path = filepath.Join(home, (*path)[2:])
 		}
 	}
@@ -55,7 +59,7 @@ func (p *paths) resolve(home string) {
 	resolve(&p.Codex, envPath("CODEX_HOME", "~/.codex"))
 	resolve(&p.Agy, "~/.gemini/antigravity-cli")
 	db := strings.TrimSpace(os.Getenv("OPENCODE_DB"))
-	if !filepath.IsAbs(db) && !strings.HasPrefix(db, "~/") {
+	if !filepath.IsAbs(db) && !underHome(db) {
 		db = filepath.Join(envPath("XDG_DATA_HOME", "~/.local/share"), "opencode", db)
 	}
 	resolve(&p.OpenCode, db)

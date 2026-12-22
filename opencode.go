@@ -4,14 +4,11 @@ import (
 	"cmp"
 	"database/sql"
 	"encoding/json"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 // A checkpoint can update the database without updating the WAL or vice
@@ -123,14 +120,7 @@ func (d ocData) result() []Session {
 }
 
 func readOpenCodeDB(path string, hasWAL bool) ([]Session, error) {
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
-	if !hasWAL {
-		u.RawQuery += "&immutable=1"
-	} else if _, err := os.Stat(path + "-shm"); err != nil {
-		// Do not create a shared-memory file in the user's data directory.
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := openReadOnlySQLite(path, hasWAL)
 	if err != nil {
 		return nil, err
 	}
