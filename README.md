@@ -1,54 +1,134 @@
-# AgentUI
+# ![AgentUI](agentui-banner.jpeg)
 
-A local Linux terminal dashboard for Claude Code, Codex, Antigravity CLI
-(`agy`) and OpenCode. Run `./agentui` in a UTF-8 terminal. The Linux x86-64 executable is
-self-contained. You can move it without the source tree, Go or SQLite tools.
+<p align="center">
+  <strong>A Linux terminal dashboard for Claude Code, Codex, Antigravity CLI (agy) and OpenCode.</strong>
+</p>
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#dashboard">Dashboard</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#data-sources">Data sources</a> ·
+  <a href="#development">Development</a>
+</p>
 
-A 120 × 32 terminal shows the token chart, per-session sparklines and a
-breakdown for the selected session. At 40 rows or more, the weekly heatmap
-appears alongside the other views. The compact layout works down to 52 × 16.
+AgentUI shows which project is using tokens, which model is running in each
+terminal and when your account limits reset. It reads local agent files and
+Linux process metadata. It makes no provider requests and stores no copies
+of your conversations.
+
+## Quick start
+
+Build with Git, Make and **Go 1.24 or newer** on Linux. Run AgentUI in a UTF-8 terminal.
+
+```sh
+git clone https://github.com/deegan/agentui.git
+cd agentui
+make
+./agentui
+```
+
+The build produces a single, statically linked executable with SQLite support
+built in. To run it from any project, install it in a directory on your
+`PATH`, such as `~/.local/bin`.
+
+```sh
+install -Dm755 agentui "$HOME/.local/bin/agentui"
+```
+
+On first launch, AgentUI creates [its configuration](#configuration) and
+looks for local sessions. Press <kbd>a</kbd> to include past sessions or
+<kbd>?</kbd> to check for source warnings.
+
+## Dashboard
+
+![AgentUI showing four agent cards, quota gauges, a stacked token chart and six sessions in Herdr and Rex](docs/dashboard.png)
+
+*Example dashboard with simulated usage. Try 120 × 32 for the chart and session
+breakdown. At 40 rows, the weekly heatmap appears too. The compact view fits
+in 52 × 16.*
+
+**Follow a spike.** In the example above, Codex accounts for 443k tokens
+in the last hour. Press <kbd>2</kbd> to isolate Codex in the chart and
+session list. Compare the sparklines for `atlas` and `worker` to see when
+each project was active. Select a row and press <kbd>Enter</kbd> for exact
+token counts, cache reads and writes, context use and reset times.
+
+**Check your limits.** The session and weekly bars show the percentage of
+your account quota **used** and the time until reset. In the example, Codex
+has used 78% of its weekly quota and resets in 1 day and 11 hours. Token
+totals come from local activity, so charts still work when a quota says
+`not reported`.
+
+| Agent | Session data | Quota source |
+| --- | --- | --- |
+| <kbd>1</kbd> Claude Code | Project logs and interactive sessions | Omarchy |
+| <kbd>2</kbd> Codex | Rollout logs and writer locks | Codex rate-limit events or Omarchy, whichever is newer |
+| <kbd>3</kbd> Antigravity CLI | Conversation database and presence locks | Omarchy |
+| <kbd>4</kbd> OpenCode | SQLite database or legacy JSON | Omarchy reports for the OpenCode Go subscription |
+
+**Find the terminal.** The session list identifies Herdr panes and Rex
+terminals when AgentUI can match them. An `open` session has a process or
+held lock and may be idle. A `saved` session has a saved entry without a
+confirmed live process. The default view also includes sessions active in
+the last 15 minutes.
+
+<details>
+<summary><strong>How to read the charts and counters</strong></summary>
+
+- **Header** — Today's total and the five-minute average in tokens per
+  minute cover all agents, even with a filter active.
+- **Activity** — Each column represents one interval in the rolling window.
+  The `~ timing` label marks approximate timestamps from cumulative Claude
+  or OpenCode counters. Each session sparkline uses five-minute intervals
+  and scales to that session’s own peak.
+- **Week** — The cards and heatmap cover today and the previous six calendar
+  dates in local time. Each heatmap cell represents one hour on a logarithmic
+  color scale. The chart’s `7d` window covers a rolling 168 hours.
+- **Tokens** — Totals include fresh input, output, cache reads and cache
+  writes. Cached Codex input and reasoning included in output count once.
+  Cache hit rate is cache reads divided by all input.
+- **Context** — Session totals include subagents. Context reflects the root
+  session’s latest reported context or recent request size. A percentage
+  appears when the context limit is known. A model change may take until
+  the next logged request to appear.
+- **Quota age** — `caps 5m` means the oldest reading is five minutes old.
+  `!` flags stale data. After a reset, `reset due` stays visible until a
+  fresh report arrives. Omarchy updates its reports independently of
+  AgentUI’s refresh interval.
+
+</details>
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| ↑ ↓ or k j | Move between sessions |
-| Home / End or g / G | Jump to the first or last session |
-| Enter | Inspect the selected session, including exact counts and reset times |
-| ← → or h l | Switch among 1 hour, 6 hours, 24 hours and 7 days |
-| w | Toggle the hourly heatmap for the last seven calendar dates |
-| 1 / 2 / 3 | Filter the charts and sessions to Claude, Codex or agy |
-| 4 | Filter to OpenCode when detected |
-| o | View OpenCode providers, models and Go quotas. Use ↑ ↓ to scroll |
-| 0 | Clear the filter |
-| a or Tab | Toggle full history |
-| p or Space | Pause or resume automatic reads |
-| r | Read local sources immediately, including while paused |
-| ? | Open the guide and check source warnings |
-| Esc | Close a detail view or clear the filter |
-| q or Ctrl+C | Quit |
+| <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>k</kbd> <kbd>j</kbd> | Select a session |
+| <kbd>Home</kbd> <kbd>End</kbd> or <kbd>g</kbd> <kbd>G</kbd> | Jump to the first or last session |
+| <kbd>Enter</kbd> | Toggle session details |
+| <kbd>←</kbd> <kbd>→</kbd> or <kbd>h</kbd> <kbd>l</kbd> | Cycle through 1 hour, 6 hours, 24 hours and 7 days |
+| <kbd>w</kbd> | Toggle the weekly heatmap |
+| <kbd>1</kbd> – <kbd>4</kbd> / <kbd>0</kbd> | Filter by agent / clear the filter |
+| <kbd>o</kbd> | Show OpenCode models, providers and Go quotas when detected |
+| <kbd>a</kbd> or <kbd>Tab</kbd> | Toggle full history |
+| <kbd>p</kbd> or <kbd>Space</kbd> | Pause or resume automatic reads |
+| <kbd>r</kbd> | Refresh immediately, even while paused |
+| <kbd>?</kbd> | Show the guide and source warnings |
+| <kbd>Esc</kbd> | Close a panel or clear the filter |
+| <kbd>q</kbd> or <kbd>Ctrl</kbd> + <kbd>C</kbd> | Quit |
 
-For a single frame, use `./agentui --snapshot --width 120 --height 40`.
-The snapshot includes project paths and pane names. Check it before sharing.
+To print one frame and exit, run the following command. Review the output
+before sharing it, since project paths and pane names can appear in the frame.
+
+```sh
+agentui --snapshot --width 120 --height 40
+```
 
 ## Configuration
 
-AgentUI creates `~/.config/agentui/config.json` on first launch using the
-[embedded defaults](config.json). It leaves existing files intact. If it
-cannot create the file, it uses defaults and shows a warning. Restart the
-dashboard after editing, or use `./agentui --config /path/to/config.json`.
-
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `refresh_seconds` | `2` | Seconds between reads, from 1 to 3600 |
-| `chart_range` | `"1h"` | Initial chart window, one of `1h`, `6h`, `24h`, `7d` |
-| `show_history` | `false` | Start with all sessions instead of tracked sessions |
-| `stale_after_minutes` | `20` | Mark old quota samples with `!`, from 1 to 10080 |
-| `colors` | See [config.json](config.json) | Per-agent colors in `#RRGGBB` format |
-| `paths` | Empty strings | Override individual sources with absolute or `~/` paths |
-
-You can supply just the fields you want to change. To start with six hours of
-data, a five-second refresh and a different Codex color, use
+Edit `~/.config/agentui/config.json` and restart AgentUI. You only need to
+supply the settings you want to change. This example starts with a six-hour
+chart, reads every five seconds and gives Codex a mint green accent.
 
 ```json
 {
@@ -58,91 +138,89 @@ data, a five-second refresh and a different Codex color, use
 }
 ```
 
-## OpenCode
-
-The fourth panel appears automatically when AgentUI finds OpenCode
-configuration, a session or an account limit. Existing AgentUI settings
-inherit the new defaults without a rewrite.
-
-Press `o` to compare the model reported by the session with your default model
-and explicitly configured providers and models. AgentUI reads local JSON and
-JSONC, including [global, project and managed settings](https://opencode.ai/docs/config/).
-Project overrides are resolved from the directory where you start AgentUI.
-For a matching model, `limit.context` enables a context percentage.
-AgentUI reads literal model IDs and skips file and environment substitutions.
-It does not load plugins, retrieve credentials or contact providers.
-
-Press `4` to see sessions and usage across all providers used through
-OpenCode. AgentUI reads the local database, including uncheckpointed writes,
-and falls back to legacy JSON storage when no database exists. It counts
-OpenCode requests once under OpenCode, including when you use a third-party
-model. Omarchy's OpenCode Go limits apply to that subscription only.
-The `o` panel also shows the monthly meter when available.
-
-## Understanding the numbers
-
-- **Session and weekly gauges** show the fraction of the account quota used
-  and time until reset. AgentUI reads Omarchy's local reports and newer Codex
-  rate-limit events. The dashboard refresh interval controls local reads.
-  Omarchy updates account data separately. `caps 5m` means the oldest displayed
-  reading is five minutes old. A missing window says `not reported`. A passed
-  reset time says `reset due` until a new reading arrives.
-- **Tokens** include fresh input, output, cache reads and cache writes. Cached
-  Codex input is counted once. Reasoning already in output is counted once.
-  The selected session includes child usage. The context column refers to the
-  root's latest reported context or recent request size. A percentage appears
-  when a context maximum is known. Cache hit is cache reads divided by all input.
-- **Time** uses the local timezone. The header covers all agents, with the
-  tokens-per-minute rate averaged over five minutes. Each provider card
-  shows today and the last seven calendar dates. The activity chart uses a
-  rolling window with one time bin per column. `~ timing` marks usage from
-  cumulative counters assigned to the preceding Claude log time or the
-  latest OpenCode session timestamp. Session
-  sparklines use five-minute bins scaled to each row's peak. The weekly
-  heatmap uses logarithmic intensity per hour.
-- **Sessions** include open conversations, saved entries and logs active in
-  the past 15 minutes. A matching process or a held conversation lock counts
-  as open, even if the client is idle. A saved entry does not confirm a live
-  process. Unavailable terminal data appears as a dash. The model comes from
-  the most recent matching session's records, so model changes can take until
-  the next logged request to appear.
-
-## Local sources
-
-| Path setting | Default | Data |
+| Setting | Default | Accepted values |
 | --- | --- | --- |
-| `claude` | `~/.claude` or `CLAUDE_CONFIG_DIR` | Project JSONL and interactive session registry |
-| `codex` | `~/.codex` or `CODEX_HOME` | Rollout JSONL, quota events, writer locks |
-| `agy` | `~/.gemini/antigravity-cli` | SQLite conversation metadata and presence locks |
-| `opencode` | `~/.local/share/opencode` or `OPENCODE_DB` | OpenCode data directory or SQLite file |
-| `opencode_config` | `~/.config/opencode` | Global OpenCode settings directory |
-| `herdr_session` | `~/.config/herdr/session.json` | Session IDs, pane numbers and names |
-| `omarchy_usage` | `~/.local/state/omarchy/agents/usage` | Account limits and plan labels |
+| `refresh_seconds` | `2` | 1–3600 seconds between reads |
+| `chart_range` | `"1h"` | `1h`, `6h`, `24h`, `7d` |
+| `show_history` | `false` | Set to `true` to start with all sessions |
+| `stale_after_minutes` | `20` | 1–10080 minutes before a quota sample gets a warning |
+| `colors` | [Default palette](config.json) | A `#RRGGBB` color per agent |
+| `paths` | Auto-detect | Absolute or `~/` paths for [individual sources](#data-sources) |
 
-OpenCode, Herdr and Omarchy paths respect the corresponding XDG config,
-data and state directories. A saved OpenCode tab is marked as saved until
-a matching live terminal process is found. OpenCode reads can be redirected
-using `OPENCODE_DB` (relative names resolve inside the data directory),
-`OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR` and `OPENCODE_CONFIG_CONTENT`.
-Without Omarchy, Claude, agy and OpenCode quota gauges are unavailable. Session
-accounting still works with the agents' local files. Usage covers retained
-logs in the configured directories. JSONL rows larger than 8 MiB are skipped.
-Local formats can change when agent CLIs update.
+Use `agentui --config /path/to/config.json` to load a different file.
+AgentUI preserves existing files. If it cannot create a missing file,
+it uses the [embedded defaults](config.json) and shows a warning.
 
-AgentUI reads local files and Linux process metadata. It makes no provider
-requests, and stores no transcript copies. It checks for held locks using a
-nonblocking shared lock probe and immediately closes the descriptor. For
-same-user agent processes it checks Herdr markers and Rex's
+### OpenCode
+
+The fourth card appears when AgentUI finds OpenCode configuration, a session
+or a quota. Launch AgentUI from your project directory to pick up project
+overrides. Press <kbd>o</kbd> to compare the session model with the configured
+default and scroll through providers and models using <kbd>↑</kbd> and
+<kbd>↓</kbd>. A matching `limit.context` enables a context percentage.
+
+Requests made through OpenCode count once under OpenCode, including requests
+to third-party models. The Go quota gauges apply only to that subscription.
+The models panel also shows the monthly limit when available.
+
+## Data sources
+
+AgentUI can track sessions without Omarchy. Usage history covers the local
+records your agents have retained. To override a location, set the matching
+key inside `paths`.
+
+| Key | Default location | Override |
+| --- | --- | --- |
+| `claude` | `~/.claude` | `CLAUDE_CONFIG_DIR` |
+| `codex` | `~/.codex` | `CODEX_HOME` |
+| `agy` | `~/.gemini/antigravity-cli` | |
+| `opencode` | `~/.local/share/opencode` | `XDG_DATA_HOME`, `OPENCODE_DB` |
+| `opencode_config` | `~/.config/opencode` | `XDG_CONFIG_HOME` |
+| `herdr_session` | `~/.config/herdr/session.json` | `XDG_CONFIG_HOME` |
+| `omarchy_usage` | `~/.local/state/omarchy/agents/usage` | `XDG_STATE_HOME` |
+
+<details>
+<summary><strong>OpenCode files and environment variables</strong></summary>
+
+AgentUI reads the local SQLite database, including uncheckpointed writes,
+and falls back to legacy JSON storage when no database exists. The
+`opencode` path accepts a data directory or a database file. Relative
+`OPENCODE_DB` names resolve inside the OpenCode data directory.
+
+AgentUI reads JSON and JSONC from [global, project and managed settings](https://opencode.ai/docs/config/).
+It also recognizes `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`,
+`OPENCODE_CONFIG_CONTENT` and `OPENCODE_DISABLE_PROJECT_CONFIG`. It reads
+literal model IDs and skips file and environment substitutions. It does
+not load plugins or retrieve provider credentials.
+
+</details>
+
+<details>
+<summary><strong>Terminal detection and missing data</strong></summary>
+
+AgentUI checks same-user processes for Herdr markers and Rex’s
 [`REX_BLOCK`](https://www.superlogical.com/rex/docs/automate/cli#command-targets)
 or [legacy `REX_SESSION`](https://www.superlogical.com/rex/changelog?platform=server).
-Restricted process visibility can prevent terminal attribution. Ambiguous
-processes can appear as separate rows with unknown token counts.
+It probes session locks without waiting and immediately closes the file
+descriptor. Restricted process visibility can leave a dash in the terminal
+column. Ambiguous matches can appear as separate rows with unknown counts.
 
-## Build and test
+AgentUI skips JSONL rows larger than 8 MiB. Agent updates can change file
+formats. Press <kbd>?</kbd> to check for read errors.
 
-Use Go 1.24 or newer. Run `make` to build a single stripped binary with
-`CGO_ENABLED=0`. Run `make test` for the Go tests or `make check` to include
-vet and race detection. The race detector needs a C compiler.
+</details>
 
-If Go is installed through mise without a default version, use
-`mise exec go@1.25 -- make` and `mise exec go@1.25 -- make check`.
+## Development
+
+AgentUI uses [Bubble Tea](https://github.com/charmbracelet/bubbletea) and
+[Lip Gloss](https://github.com/charmbracelet/lipgloss). The standard build
+sets `CGO_ENABLED=0`. The race detector requires a C compiler.
+
+```sh
+make         # Build the standalone binary
+make test    # Run the Go tests
+make check   # Run tests, go vet and the race detector
+```
+
+If you use mise without a default Go version, run `mise exec go@1.25 -- make`
+or `mise exec go@1.25 -- make check`.
