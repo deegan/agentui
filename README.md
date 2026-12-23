@@ -218,12 +218,12 @@ chart, reads every five seconds and gives Codex a mint green accent.
 | `chart_range` | `"1h"` | `1h`, `6h`, `24h`, `7d` |
 | `show_history` | `false` | Set to `true` to start with all sessions |
 | `stale_after_minutes` | `20` | 1–10080 minutes before a quota sample gets a warning |
-| `colors` | [Default palette](config.json) | A `#RRGGBB` color per agent |
+| `colors` | [Default palette](internal/config/config.json) | A `#RRGGBB` color per agent |
 | `paths` | Auto-detect | Absolute or `~/` paths for [individual sources](#data-sources) |
 
 Use `agentui --config /path/to/config.json` to load a different file.
 AgentUI preserves existing files. If it cannot create a missing file,
-it uses the [embedded defaults](config.json) and shows a warning.
+it uses the [embedded defaults](internal/config/config.json) and shows a warning.
 
 ### OpenCode
 
@@ -301,6 +301,21 @@ make check          # Run tests, cross-builds, go vet and the race detector
 
 If you use mise without a default Go version, run `mise exec go@1.25 -- make`
 or `mise exec go@1.25 -- make check`.
+
+### Project layout
+
+[`main.go`](main.go) handles command-line flags and connects the data
+collector to the dashboard. Run `go run .` from the repository root.
+Tests live alongside the code they cover.
+
+| Package | What lives here |
+| --- | --- |
+| [`internal/config`](internal/config) | Embedded defaults, JSON validation and path resolution |
+| [`internal/sources`](internal/sources) | Agent logs, SQLite readers, OpenCode settings and account reports |
+| [`internal/hosts`](internal/hosts) | Terminal and session detection, including platform-specific file locks |
+| [`internal/usage`](internal/usage) | Session data, token totals, quota freshness and chart calculations |
+| [`internal/tui`](internal/tui) | Bubble Tea model, keyboard controls, dashboard views and styling |
+| [`internal/pack`](internal/pack) | Release archives and checksums |
 
 ### Shipping a build
 
