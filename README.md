@@ -4,6 +4,7 @@
   <strong>A terminal dashboard for Claude Code, Codex, Antigravity CLI (agy) and OpenCode.</strong>
 </p>
 <p align="center">
+  <a href="#downloads">Downloads</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#windows-and-wsl">Windows and WSL</a> ·
   <a href="#dashboard">Dashboard</a> ·
@@ -17,6 +18,45 @@ AgentUI shows which projects are using tokens, which models are active and
 when your account limits reset. It reads local agent files and, on Linux,
 process metadata. It makes no provider requests and stores no copies of
 your conversations.
+
+## Downloads
+
+Look for the archive that matches your system under **Assets** on
+[GitHub Releases](https://github.com/deegan/agentui/releases). Each contains
+one executable with SQLite built in. You can run it without installing Go.
+
+| System | Processor | Archive |
+| --- | --- | --- |
+| Linux or WSL | Intel or AMD 64-bit | `agentui-linux-amd64.tar.gz` |
+| macOS | Apple Silicon | `agentui-darwin-arm64.tar.gz` |
+| macOS | Intel | `agentui-darwin-amd64.tar.gz` |
+| Windows | Intel or AMD 64-bit | `agentui-windows-amd64.zip` |
+| Windows | ARM64 | `agentui-windows-arm64.zip` |
+
+Extract the archive and run `./agentui` in a terminal or `.\agentui.exe`
+in PowerShell. For agents running inside WSL, use the Linux build in the
+[same distro](#windows-and-wsl). The macOS downloads are not notarized.
+
+<details>
+<summary><strong>Verify a download</strong></summary>
+
+Download `SHA256SUMS` from the same release. Compare the hash beside your
+archive’s name with the output of the matching command. Substitute the
+filename you downloaded.
+
+```sh
+# Linux or WSL
+sha256sum agentui-linux-amd64.tar.gz
+
+# macOS
+shasum -a 256 agentui-darwin-arm64.tar.gz
+```
+
+```powershell
+Get-FileHash .\agentui-windows-amd64.zip -Algorithm SHA256
+```
+
+</details>
 
 ## Quick start
 
@@ -252,15 +292,24 @@ sets `CGO_ENABLED=0`. The race detector requires a C compiler.
 
 ```sh
 make                # Build the standalone binary
+make dist           # Build all five downloads and SHA256SUMS in dist/release/
 make test           # Run the Go tests
 make check-macos    # Cross-compile for Apple Silicon and Intel
 make check-windows  # Cross-compile for Windows x64 and ARM64
 make check          # Run tests, cross-builds, go vet and the race detector
 ```
 
-The [Platform checks workflow](.github/workflows/platforms.yml) runs tests,
-builds the executable and renders a snapshot on Linux, macOS and Windows.
-Start it manually from **Actions → Platform checks → Run workflow** on GitHub.
-
 If you use mise without a default Go version, run `mise exec go@1.25 -- make`
 or `mise exec go@1.25 -- make check`.
+
+### Shipping a build
+
+The [Platform checks workflow](.github/workflows/platforms.yml) runs tests,
+builds the executable and renders a snapshot on Linux, macOS and Windows.
+After those checks pass, it runs `make dist` and verifies the archives.
+
+- **Preview a build** with **Actions → Platform checks → Run workflow**.
+  The run’s **Artifacts** section lists each archive and the checksums separately.
+- **Publish a release** by pushing a new version tag in the form `v1.2.3`.
+  The workflow attaches the same verified files to a GitHub Release.
+  Manual runs and ordinary branch pushes leave releases untouched.

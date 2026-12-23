@@ -2,12 +2,16 @@ name: Platform checks
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: read
 
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
     strategy:
       fail-fast: false
       matrix:
@@ -33,3 +37,75 @@ jobs:
           "$binary" --snapshot --width 120 --height 40 > snapshot.txt
           grep -q 'Token activity' snapshot.txt
           grep -q 'Sessions' snapshot.txt
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make dist
+      - name: Check archives and run the packaged Linux build
+        working-directory: dist/release
+        run: |
+          sha256sum --check SHA256SUMS
+          tar -xzf agentui-linux-amd64.tar.gz
+          ./agentui --snapshot --width 120 --height 40 | grep 'Token activity'
+      # Keep each download in its original format, including the Unix mode bits.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/release/agentui-linux-amd64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/release/agentui-darwin-amd64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/release/agentui-darwin-arm64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/release/agentui-windows-amd64.zip
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/release/agentui-windows-arm64.zip
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/release/SHA256SUMS
+          archive: false
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+          skip-decompress: true
+      - name: Publish the verified downloads
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "AgentUI $GITHUB_REF_NAME" agentui-*.tar.gz agentui-*.zip SHA256SUMS

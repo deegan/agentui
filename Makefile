@@ -1,10 +1,18 @@
 GO ?= go
 BUILD = CGO_ENABLED=0 $(GO) build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w"
+TARGETS = linux-amd64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64
 
-.PHONY: build test check check-macos check-windows
+.PHONY: build dist test check check-macos check-windows
 
 build:
 	$(BUILD) .
+
+dist:
+	@set -e; for target in $(TARGETS); do \
+		echo "Building $$target"; \
+		GOOS=$${target%-*} GOARCH=$${target#*-} $(BUILD) -o "dist/$$target/" .; \
+	done
+	$(GO) run -mod=readonly -buildvcs=false ./internal/pack $(TARGETS)
 
 test:
 	CGO_ENABLED=0 $(GO) test -mod=readonly -buildvcs=false -trimpath -count=1 ./...
