@@ -44,8 +44,10 @@ type Limit struct {
 type Session struct {
 	Provider, ID, Parent, Dir, Model string
 	Host, Pane, Name, Status         string // e.g. "Herdr", "1:p2", "idle"
+	HerdrSession, HerdrLabel         string
 	PID                              int
 	Live, Saved                      bool
+	PaneOnly                         bool // Herdr saved the pane without a conversation ID
 	Last                             time.Time
 	Events                           []Event
 	ContextUsed, ContextMax          int64

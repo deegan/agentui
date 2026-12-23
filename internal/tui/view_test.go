@@ -42,6 +42,8 @@ func TestLayout(t *testing.T) {
 	m := fixture(t)
 	m.data.Rows[0].Dir = "/tmp/" + strings.Repeat("文字", 90) + "\x1b[2J\n\r\u202e"
 	m.data.Rows[0].Model = "model\x1b]8;;url\a"
+	m.data.Rows[1].HerdrSession = "team\x1b[2J\n\r\u202e"
+	m.data.Rows[1].HerdrLabel = strings.Repeat("文字", 90)
 	m.data.Accounts[1].Tier = strings.Repeat("X", 100)
 	for _, width := range []int{52, 57, 65, 69, 70, 77, 78, 79, 80, 85, 86, 94, 101, 110, 112, 119, 120, 143, 181} {
 		for _, height := range []int{16, 18, 19, 22, 23, 24, 29, 30, 36, 40, 51} {
@@ -186,5 +188,57 @@ func TestNavigationAndRefresh(t *testing.T) {
 	}
 	if cmd := step("q"); cmd == nil || cmd() != (tea.QuitMsg{}) {
 		t.Fatal("cannot quit")
+	}
+}
+
+func TestHerdrGrouping(t *testing.T) {
+	m := fixture(t)
+	m.data.Rows = nil
+	m.data.Aggregate([]usage.Session{
+		{Provider: usage.Claude, ID: "outside", Host: "Rex", Live: true, Last: m.data.At},
+		{Provider: usage.Claude, ID: "alpha1", Host: "Herdr+Rex", HerdrSession: "alpha", Live: true, Last: m.data.At},
+		{Provider: usage.Codex, ID: "beta1", Host: "Herdr", HerdrSession: "beta", Live: true, Last: m.data.At.Add(-time.Minute)},
+		{Provider: usage.Codex, ID: "alpha2", Host: "Herdr", HerdrSession: "alpha", Saved: true},
+		{Provider: usage.Agy, ID: "alpha3", Host: "Herdr", HerdrSession: "alpha", Saved: true},
+		{Provider: usage.Claude, ID: "alpha4", Host: "Herdr", HerdrSession: "alpha", Saved: true},
+		{Provider: usage.Claude, ID: "alpha5", Host: "Herdr", HerdrSession: "alpha", Saved: true},
+		{Provider: usage.Claude, ID: "past"},
+	})
+	rows := m.rows()
+	if len(rows) != 7 {
+		t.Fatal(rows)
+	}
+	for i, id := range []string{"alpha1", "alpha2", "alpha3", "alpha4", "alpha5", "beta1", "outside"} {
+		if rows[i].ID != id {
+			t.Fatalf("row %d: want %s, got %s", i, id, rows[i].ID)
+		}
+	}
+	table := func(height int) string {
+		return ansi.Strip(strings.Join(m.table(rows, height), "\n"))
+	}
+	if v := table(16); strings.Count(v, "Herdr · alpha") != 1 || !strings.Contains(v, "Herdr · beta") || !strings.Contains(v, "Other sessions") || !strings.Contains(v, "1/7") {
+		t.Fatal(v)
+	}
+	for i, r := range rows {
+		m.cursor = i
+		for h := 4; h <= 16; h++ {
+			v := table(h)
+			if !strings.Contains(v, groupTitle(r)) || strings.Count(v, "› ") != 1 || strings.Count(v, "\n") != h-1 {
+				t.Fatalf("cursor %d height %d\n%s", i, h, v)
+			}
+			for _, line := range strings.Split(v, "\n") {
+				if strings.Contains(line, "› ") && !strings.Contains(line, r.ID) {
+					t.Fatalf("wrong selection for %s: %s", r.ID, line)
+				}
+			}
+		}
+	}
+	m.cursor, m.filter = 0, usage.Codex
+	if r := m.rows(); len(r) != 2 || r[0].ID != "beta1" || r[1].ID != "alpha2" {
+		t.Fatal(r)
+	}
+	m.filter, m.history = "", true
+	if r := m.rows(); len(r) != 8 || r[7].ID != "past" {
+		t.Fatal(r)
 	}
 }

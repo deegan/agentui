@@ -172,3 +172,43 @@ func TestOpenCodeHeadless(t *testing.T) {
 		t.Fatal("included headless helpers", rows)
 	}
 }
+
+func TestRexNamedHerdrPanes(t *testing.T) {
+	root := t.TempDir()
+	path := root + "/session.json"
+	hostFixture(t, path, `{"workspaces":[{"id":"w2","public_pane_numbers":{"1":1},"tabs":[{"panes":{
+		"1":{"agent_session":{"agent":"codex","kind":"id","value":"default-id"}}
+	}}]}]}`)
+	hostFixture(t, root+"/sessions/one/session.json", `{"workspaces":[{"id":"w2","public_pane_numbers":{"1":1},"tabs":[{"panes":{
+		"1":{"agent_session":{"agent":"codex","kind":"id","value":"named-id"}}
+	}}]}]}`)
+	hostFixture(t, root+"/sessions/two/session.json", `{"workspaces":[{"id":"w2","public_pane_numbers":{"1":1},"tabs":[{"panes":{
+		"1":{"managed_agent_kind":"codex","agent_name":"designer"}
+	}}]}]}`)
+	proc := root + "/proc"
+	env := "REX_BLOCK=block:abc-1234abcd\x00HERDR_PANE_ID=w2:p1\x00HERDR_SESSION="
+	fakeAgent(t, proc, "31", usage.Codex, "codex", env+"one")
+	fakeAgent(t, proc, "32", usage.Codex, "codex\x00resume\x00target", env+"two")
+	fakeAgent(t, proc, "33", usage.Codex, "codex", env+"three")
+	fakeAgent(t, proc, "34", usage.Codex, "codex", "REX_BLOCK=block:abc-1234abcd")
+	rows := discoverHosts([]usage.Session{{Provider: usage.Codex, ID: "target"}}, path, "", "", "", proc)
+	byID := make(map[string]usage.Session)
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	if r := byID["default-id"]; len(rows) != 5 || r.Live || r.HerdrSession != "default" {
+		t.Fatal(rows)
+	}
+	for i, want := range []struct{ id, session string }{{"named-id", "one"}, {"target", "two"}, {"pid-33", "three"}} {
+		r := byID[want.id]
+		if !r.Live || r.PID != 31+i || r.HerdrSession != want.session || r.Host != "Herdr+Rex" || r.Pane != "w2:p1" {
+			t.Fatal(r)
+		}
+	}
+	if r := byID["target"]; r.Name != "designer" || !r.Saved {
+		t.Fatal(r)
+	}
+	if r := byID["pid-34"]; !r.Live || r.Host != "Rex" || r.Pane != "1234abcd" || r.HerdrSession != "" {
+		t.Fatal(r)
+	}
+}

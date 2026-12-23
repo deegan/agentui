@@ -147,6 +147,13 @@ held lock and may be idle. A `saved` session has a saved entry without a
 confirmed live process. The default view also includes sessions active in
 the last 15 minutes.
 
+**Find a Herdr team.** The Sessions table groups agents by persistent Herdr
+session across tabs and workspaces, followed by **Other sessions**. Groups
+and their members follow the existing open, saved and recent activity order.
+The arrow keys skip headings. A managed pane without a conversation ID can
+appear as saved with no usage. Its conversation may appear separately until
+AgentUI can match it to that pane.
+
 <details>
 <summary><strong>How to read the charts and counters</strong></summary>
 
@@ -253,6 +260,10 @@ key inside `paths`.
 | `herdr_session` | `~/.config/herdr/session.json` | `XDG_CONFIG_HOME` |
 | `omarchy_usage` | `~/.local/state/omarchy/agents/usage` | `XDG_STATE_HOME` |
 
+Alongside Herdr’s `session.json`, AgentUI reads `sessions/<name>/session.json`
+for each named session, even if the default file is missing. To read just one
+saved team, set `paths.herdr_session` to that team’s own `session.json`.
+
 <details>
 <summary><strong>OpenCode files and environment variables</strong></summary>
 
@@ -301,6 +312,24 @@ make check          # Run tests, cross-builds, go vet and the race detector
 
 If you use mise without a default Go version, run `mise exec go@1.25 -- make`
 or `mise exec go@1.25 -- make check`.
+
+### Test Rex detection
+
+Run this from the repository on any supported OS. It checks simulated Rex
+and Herdr markers without requiring a Rex installation. Linux also runs a
+test with simulated process files and overlapping Herdr pane numbers.
+
+```sh
+go test -count=1 -v -run Rex ./internal/hosts
+```
+
+For a live check, open a **Linux** Rex terminal and run `printenv REX_BLOCK`
+to verify the pane has a marker. Start an interactive agent such as `codex`
+there. While it stays open, run `./agentui` as the same user on the same
+Linux host. Select the agent and press <kbd>Enter</kbd>. Look for `Rex` and
+the last eight characters of the block ID, or `Herdr+Rex` and a Herdr pane
+ID when both markers are present. Native macOS and Windows builds can run
+the marker tests but lack Linux process discovery.
 
 ### Project layout
 

@@ -34,40 +34,6 @@ func (h *hostIndex) scanProcesses(claudeRoot, proc string) {
 	}
 }
 
-// Only retain pane markers. REX_SERVER can be configured outside a Rex
-// terminal. REX_BLOCK replaced REX_SESSION in newer versions.
-func terminalMarkers(raw []byte) (host, pane string) {
-	var herdr, rex bool
-	var block string
-	for kv := range bytes.SplitSeq(raw, []byte{0}) {
-		k, v, ok := bytes.Cut(kv, []byte{'='})
-		if !ok || len(v) == 0 {
-			continue
-		}
-		switch string(k) {
-		case "HERDR_ENV":
-			herdr = herdr || string(v) == "1"
-		case "HERDR_PANE_ID":
-			herdr, pane = true, string(v)
-		case "REX_BLOCK", "REX_SESSION":
-			rex = true
-			if len(v) > 8 && (string(k) == "REX_BLOCK" || block == "") &&
-				(bytes.HasPrefix(v, []byte("block:")) || bytes.HasPrefix(v, []byte("session:"))) {
-				block = string(v[len(v)-8:])
-			}
-		}
-	}
-	switch {
-	case herdr && rex:
-		host = "Herdr+Rex"
-	case herdr:
-		host = "Herdr"
-	case rex:
-		host, pane = "Rex", block
-	}
-	return host, pane
-}
-
 // A direct client can hold its own conversation lock. This distinguishes
 // multiple agents launched from the same directory without guessing by age.
 func (h *hostIndex) openConversation(dir, provider string) string {
@@ -167,12 +133,14 @@ func (h *hostIndex) process(dir, provider string, pid int, id string) {
 	if err != nil && id == "" {
 		return
 	}
-	host, pane := terminalMarkers(env)
+	host, pane, session := terminalMarkers(env)
+	key := herdrPane{provider, session, pane}
+	saved, foundPane := h.byPane[key]
 	if id == "" && (provider == usage.Codex || provider == usage.Agy) {
 		id = h.openConversation(dir, provider)
 	}
-	if id == "" && strings.Contains(host, "Herdr") {
-		id = h.byPane[hostKey{provider, pane}]
+	if id == "" {
+		id = saved.id
 	}
 	cwd, _ := os.Readlink(filepath.Join(dir, "cwd"))
 	if provider == usage.OpenCode {
@@ -184,7 +152,7 @@ func (h *hostIndex) process(dir, provider string, pid int, id string) {
 			if _, ok := h.byID[hostKey{provider, target}]; ok {
 				id = target
 			}
-		} else if id == "" && cwd != "" {
+		} else if id == "" && cwd != "" && !foundPane {
 			var ok bool
 			id, ok = h.openCodeInDir(cwd)
 			if !ok {
@@ -220,8 +188,16 @@ func (h *hostIndex) process(dir, provider string, pid int, id string) {
 	}
 	s := h.row(provider, id)
 	s.PID, s.Live = pid, true
-	if host != "" {
-		s.Host, s.Pane = host, pane
+	if foundPane && (saved.id == "" || saved.id == id) {
+		saved.apply(s, key)
+		s.Host = host
+		if saved.id == "" {
+			saved.id = id
+			h.byPane[key] = saved
+		}
+	} else if host != "" {
+		s.Host, s.Pane, s.HerdrSession = host, pane, session
+		s.HerdrLabel, s.Name = "", ""
 	}
 	if s.Dir == "" {
 		s.Dir = cwd

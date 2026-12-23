@@ -3,6 +3,7 @@ package tui
 
 import (
 	"slices"
+	"sort"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -59,13 +60,25 @@ func (m Model) warnings() []string {
 
 func (m Model) rows() []usage.SessionRow {
 	rows := make([]usage.SessionRow, 0, len(m.data.Rows))
+	groups := make(map[string]int)
 	for _, r := range m.data.Rows {
 		if m.filter != "" && r.Provider != m.filter {
 			continue
 		}
 		if m.history || r.Live || r.Saved || m.data.At.Sub(r.Last) <= 15*time.Minute {
 			rows = append(rows, r)
+			if r.HerdrSession != "" && groups[r.HerdrSession] == 0 {
+				groups[r.HerdrSession] = len(groups) + 1
+			}
 		}
+	}
+	// Rank Herdr groups by their first visible member. Keep the existing
+	// live/saved/recency order within each group and for the remaining rows.
+	if len(groups) > 0 {
+		groups[""] = len(groups) + 1
+		sort.SliceStable(rows, func(i, j int) bool {
+			return groups[rows[i].HerdrSession] < groups[rows[j].HerdrSession]
+		})
 	}
 	return rows
 }

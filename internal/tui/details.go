@@ -20,6 +20,9 @@ func exact(n int64) string {
 func (m Model) inspect(r usage.SessionRow, height int) []string {
 	color := m.cfg.Colors[r.Provider]
 	host := field(strings.TrimSpace(r.Host + " " + r.Pane))
+	if r.HerdrSession != "" {
+		host += "  ·  " + clean(r.HerdrSession)
+	}
 	if r.PID > 0 {
 		host += fmt.Sprintf("  ·  PID %d", r.PID)
 	}
@@ -41,11 +44,16 @@ func (m Model) inspect(r usage.SessionRow, height int) []string {
 	add("Model", field(r.Model))
 	add("Terminal", host)
 	add("Project", field(r.Dir))
-	add("Tokens", total)
-	add("In / out", exact(r.Usage.Input)+" / "+exact(r.Usage.Output))
-	add("Cache R / W", exact(r.Usage.Read)+" / "+exact(r.Usage.Write))
-	add("Context", ctx)
-	add("Session ID", field(r.ID))
+	if r.PaneOnly {
+		add("Session ID", "Not reported by Herdr")
+		add("Tokens", "Unavailable for this saved pane")
+	} else {
+		add("Tokens", total)
+		add("In / out", exact(r.Usage.Input)+" / "+exact(r.Usage.Output))
+		add("Cache R / W", exact(r.Usage.Read)+" / "+exact(r.Usage.Write))
+		add("Context", ctx)
+		add("Session ID", field(r.ID))
+	}
 	if !r.Last.IsZero() {
 		add("Last activity", r.Last.Local().Format("Mon 02 Jan 2006  15:04:05 MST"))
 	}

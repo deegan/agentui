@@ -275,6 +275,37 @@ func (m Model) limit(l *usage.Limit, label string, w int, color string) string {
 	return prefix + meter(l.Used, n, color) + suffix
 }
 
+func groupTitle(r usage.SessionRow) string {
+	if r.HerdrSession == "" {
+		return "Other sessions"
+	}
+	title := "Herdr · " + clean(r.HerdrSession)
+	if r.HerdrLabel != "" && r.HerdrLabel != r.HerdrSession {
+		title += "  /  " + clean(r.HerdrLabel)
+	}
+	return title
+}
+
+// Each visible group needs a heading, even when scrolled into the middle
+// of it. Reserve the selected row first, then balance rows above and below.
+func groupOffset(rows []usage.SessionRow, cursor, count int) int {
+	cost := func(i int) int {
+		if rows[i].HerdrSession != rows[i-1].HerdrSession {
+			return 2
+		}
+		return 1
+	}
+	free := count - 2
+	for i := cursor + 1; i < len(rows) && free-cost(i) >= (count-2)/2; i++ {
+		free -= cost(i)
+	}
+	for cursor > 0 && cost(cursor) <= free {
+		free -= cost(cursor)
+		cursor--
+	}
+	return cursor
+}
+
 func (m Model) table(rows []usage.SessionRow, height int) []string {
 	w := m.width
 	count := height - 3
@@ -291,23 +322,39 @@ func (m Model) table(rows []usage.SessionRow, height int) []string {
 	}
 	selected := min(len(rows), m.cursor+1)
 	right := paint(muted, fmt.Sprintf("%s  %d/%d", mode, selected, len(rows)))
+	title := "Sessions"
 	lines := []string{m.tableRow(usage.SessionRow{}, true, false)}
 	offset := max(0, min(m.cursor-count/2, len(rows)-count))
-	for i := 0; i < count; i++ {
-		switch {
-		case i+offset < len(rows):
-			lines = append(lines, m.tableRow(rows[i+offset], false, i+offset == m.cursor))
-		case i == 0:
-			lines = append(lines, paint(muted, "  No sessions here · a for history · 0 for all agents"))
-		default:
-			lines = append(lines, "")
+	grouped := len(rows) > 0 && rows[0].HerdrSession != ""
+	if grouped && count == 1 {
+		title += " · " + groupTitle(rows[m.cursor])
+	} else if grouped && count > 1 {
+		offset = groupOffset(rows, m.cursor, count)
+	}
+	for i := offset; i < len(rows) && len(lines) <= count; i++ {
+		if grouped && count > 1 && (i == offset || rows[i].HerdrSession != rows[i-1].HerdrSession) {
+			if len(lines) == count {
+				break // never leave a heading without a row
+			}
+			lines = append(lines, bold(accent, "  "+groupTitle(rows[i])))
 		}
+		lines = append(lines, m.tableRow(rows[i], false, i == m.cursor))
+	}
+	if len(rows) == 0 && count > 0 {
+		lines = append(lines, paint(muted, "  No sessions here · a for history · 0 for all agents"))
+	}
+	for len(lines) <= count {
+		lines = append(lines, "")
 	}
 	var detail, host string
 	if m.cursor < len(rows) {
 		r := rows[m.cursor]
 		if showBreakdown {
-			divider := paint(track, strings.Repeat("─", w-4))
+			lines = append(lines, paint(track, strings.Repeat("─", w-4)))
+		}
+		if showBreakdown && r.PaneOnly {
+			lines = append(lines, paint(muted, "Usage unavailable · Herdr saved this pane without a conversation ID"))
+		} else if showBreakdown {
 			stats := []string{bold(m.cfg.Colors[r.Provider], name(r.Provider))}
 			for _, pair := range []struct {
 				label string
@@ -327,7 +374,7 @@ func (m Model) table(rows []usage.SessionRow, height int) []string {
 				frac := float64(r.ContextUsed) / float64(r.ContextMax)
 				right = paint(muted, "Context ") + meter(frac, min(24, w-90), m.cfg.Colors[r.Provider]) + bold(textColor, padLeft(percent(frac), 5))
 			}
-			lines = append(lines, divider, apart(left, right, w-4))
+			lines = append(lines, apart(left, right, w-4))
 		}
 		detail = paint(muted, clean(r.Dir))
 		if r.Pane != "" {
@@ -337,7 +384,7 @@ func (m Model) table(rows []usage.SessionRow, height int) []string {
 			host += paint(muted, fmt.Sprintf("  +%d subagents", r.Children))
 		}
 	}
-	return frame(w, lineColor, bold(accent, "Sessions"), right, lines, detail, host)
+	return frame(w, lineColor, bold(accent, title), right, lines, detail, host)
 }
 
 func project(r usage.SessionRow) string {

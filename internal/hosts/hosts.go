@@ -15,10 +15,28 @@ import (
 
 type hostKey struct{ provider, id string }
 
+// Public pane numbers restart in each persistent Herdr session.
+type herdrPane struct{ provider, session, pane string }
+
+type savedPane struct {
+	id, name, dir, label string
+}
+
+func (p savedPane) apply(s *usage.Session, key herdrPane) {
+	s.Saved, s.Host, s.Pane = true, "Herdr", key.pane
+	s.HerdrSession, s.HerdrLabel = key.session, p.label
+	if p.name != "" {
+		s.Name = p.name
+	}
+	if s.Dir == "" {
+		s.Dir = p.dir
+	}
+}
+
 type hostIndex struct {
 	rows   []usage.Session
 	byID   map[hostKey]int
-	byPane map[hostKey]string
+	byPane map[herdrPane]savedPane
 }
 
 func (h *hostIndex) row(provider, id string) *usage.Session {
@@ -83,7 +101,7 @@ func markOpenCodeTabs(sessions []usage.Session) {
 }
 
 func discoverHosts(sessions []usage.Session, herdrFile, claudeRoot, codexRoot, agyRoot, proc string) []usage.Session {
-	h := hostIndex{sessions, make(map[hostKey]int), make(map[hostKey]string)}
+	h := hostIndex{sessions, make(map[hostKey]int), make(map[herdrPane]savedPane)}
 	for i, s := range sessions {
 		h.byID[hostKey{s.Provider, s.ID}] = i
 	}
@@ -91,17 +109,51 @@ func discoverHosts(sessions []usage.Session, herdrFile, claudeRoot, codexRoot, a
 	h.locks(usage.Codex, codexRoot, "thread-writer-locks")
 	h.locks(usage.Agy, agyRoot, "presence")
 	h.scanProcesses(claudeRoot, proc)
+	// A managed pane can exist before Herdr knows its conversation ID.
+	// Keep it separate from usage logs unless a live client identified it.
+	for key, p := range h.byPane {
+		if p.id == "" {
+			s := h.row(key.provider, "herdr:"+key.session+":"+key.pane)
+			s.PaneOnly = true
+			p.apply(s, key)
+		}
+	}
 	return h.rows
 }
 
 func (h *hostIndex) herdr(path string) {
+	if path == "" {
+		return
+	}
+	dir := filepath.Dir(path)
+	if filepath.Base(filepath.Dir(dir)) == "sessions" {
+		h.readHerdr(path, filepath.Base(dir))
+		return
+	}
+	h.readHerdr(path, "default")
+	if filepath.Base(path) != "session.json" {
+		return
+	}
+	// Named sessions are siblings of the default file, which may be absent.
+	root := filepath.Join(dir, "sessions")
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			h.readHerdr(filepath.Join(root, entry.Name(), "session.json"), entry.Name())
+		}
+	}
+}
+
+func (h *hostIndex) readHerdr(path, session string) {
 	var data struct {
 		Workspaces []struct {
 			ID      string
+			Label   string         `json:"custom_name"`
 			Numbers map[string]int `json:"public_pane_numbers"`
 			Tabs    []struct {
 				Panes map[string]struct {
 					Cwd     string
+					Managed string                              `json:"managed_agent_kind"`
 					Name    string                              `json:"agent_name"`
 					Session struct{ Agent, Kind, Value string } `json:"agent_session"`
 				}
@@ -112,28 +164,88 @@ func (h *hostIndex) herdr(path string) {
 	if err != nil || json.Unmarshal(b, &data) != nil {
 		return
 	}
+	// A workspace title is useful for generated session names. Only use
+	// it as a subtitle when the saved workspaces agree on one title.
+	var label string
+	for _, w := range data.Workspaces {
+		if w.Label != "" {
+			if label != "" && label != w.Label {
+				label = ""
+				break
+			}
+			label = w.Label
+		}
+	}
 	for _, w := range data.Workspaces {
 		for _, t := range w.Tabs {
 			for k, p := range t.Panes {
-				a := p.Session
-				if a.Kind != "id" || a.Value == "" || !slices.Contains(usage.Providers[:], a.Agent) {
+				key := herdrPane{provider: p.Managed, session: session}
+				if n := w.Numbers[k]; n > 0 && w.ID != "" {
+					key.pane = w.ID + ":p" + strconv.Itoa(n)
+				}
+				info := savedPane{name: p.Name, dir: p.Cwd, label: label}
+				if a := p.Session; a.Kind == "id" && a.Value != "" {
+					key.provider, info.id = a.Agent, a.Value
+				}
+				if !slices.Contains(usage.Providers[:], key.provider) {
 					continue
 				}
-				s := h.row(a.Agent, a.Value)
-				s.Saved, s.Host = true, "Herdr"
-				if p.Name != "" {
-					s.Name = p.Name
+				if info.id != "" {
+					info.apply(h.row(key.provider, info.id), key)
 				}
-				if n := w.Numbers[k]; n > 0 {
-					s.Pane = w.ID + ":p" + strconv.Itoa(n)
-					h.byPane[hostKey{a.Agent, s.Pane}] = s.ID
-				}
-				if s.Dir == "" {
-					s.Dir = p.Cwd
+				if key.pane != "" {
+					h.byPane[key] = info
 				}
 			}
 		}
 	}
+}
+
+// Only retain pane markers. REX_SERVER can be configured outside a Rex
+// terminal. REX_BLOCK replaced REX_SESSION in newer versions.
+func terminalMarkers(raw []byte) (host, pane, session string) {
+	var herdr, rex bool
+	var block, socket string
+	for kv := range bytes.SplitSeq(raw, []byte{0}) {
+		k, v, ok := bytes.Cut(kv, []byte{'='})
+		if !ok || len(v) == 0 {
+			continue
+		}
+		switch string(k) {
+		case "HERDR_ENV":
+			herdr = herdr || string(v) == "1"
+		case "HERDR_PANE_ID":
+			herdr, pane = true, string(v)
+		case "HERDR_SESSION":
+			session = string(v)
+		case "HERDR_SOCKET_PATH":
+			socket = string(v)
+		case "REX_BLOCK", "REX_SESSION":
+			rex = true
+			if len(v) > 8 && (string(k) == "REX_BLOCK" || block == "") &&
+				(bytes.HasPrefix(v, []byte("block:")) || bytes.HasPrefix(v, []byte("session:"))) {
+				block = string(v[len(v)-8:])
+			}
+		}
+	}
+	switch {
+	case herdr && rex:
+		host = "Herdr+Rex"
+	case herdr:
+		host = "Herdr"
+	case rex:
+		host, pane = "Rex", block
+	}
+	if !herdr {
+		session = ""
+	} else if session == "" {
+		session = "default"
+		dir := filepath.Dir(socket)
+		if filepath.Base(filepath.Dir(dir)) == "sessions" {
+			session = filepath.Base(dir)
+		}
+	}
+	return host, pane, session
 }
 
 // A lock file may outlive its owner. Only a conflicting exclusive lock
